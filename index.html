@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Kaj – Daily Task Planner</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f7b5f">
+  <meta name="description" content="A clean, private daily task planner with important tasks, notes and history.">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Kaj</h1>
+      <div class="muted" id="date"></div>
+    </div>
+    <div class="hacts">
+      <button class="ibtn" id="sparkbtn" type="button" title="Daily Inspiration">✨</button>
+      <button class="ibtn" id="focusbtn" type="button" title="Focus Timer">⏱️</button>
+      <button class="ibtn" id="statsbtn" type="button" title="Stats">📊</button>
+      <button class="ibtn" id="backupbtn" type="button" title="Backup & Restore">💾</button>
+      <button class="ibtn" id="themebtn" type="button" title="Theme">🌙</button>
+    </div>
+  </header>
+
+  <div class="qbar">
+    <button class="qbtn" id="qToday" type="button">📍 Today</button>
+    <button class="qbtn" id="qSearch" type="button">🔍 Filter</button>
+    <button class="qbtn" id="qLate" type="button">⚡ Archive</button>
+    <button class="qbtn" id="qAdd" type="button">➕ Add</button>
+  </div>
+
+  <div class="fbar" id="filterBar" hidden>
+    <input type="text" id="searchInp" placeholder="Search tasks or #tags..." aria-label="Search">
+    <button class="cbtn" id="clearFilter" type="button">✕</button>
+  </div>
+
+  <div class="tabs" role="group" aria-label="Sections">
+    <button class="tab" data-v="five" type="button">☀️ Daily</button>
+    <button class="tab" data-v="important" type="button">⭐ Important</button>
+    <button class="tab" data-v="month" type="button">🗓 Monthly</button>
+    <button class="tab" data-v="notes" type="button">📝 Notes</button>
+    <button class="tab" data-v="analytics" type="button">📈 Insights</button>
+    <button class="tab" data-v="done" type="button">✅ Done</button>
+  </div>
+
+  <div id="msg" role="status"></div>
+
+  <section id="addbox" hidden>
+    <div class="sh">
+      <h2>➕ New Task</h2>
+      <span class="cnt">Date: <b id="seldate"></b></span>
+    </div>
+    <textarea id="tin" aria-label="New task" placeholder="e.g. Friday submit report #work 30m, tomorrow call mom urgent"></textarea>
+    <div class="chips" id="dchips"></div>
+    <div class="row">
+      <button class="btn" id="plain" type="button">Add Plain</button>
+      <button class="btn p" id="smart" type="button">✨ Smart Add</button>
+    </div>
+  </section>
+
+  <div id="view"></div>
+</main>
+
+<!-- 1. Cute First-Time Daily Inspiration Modal -->
+<div class="m-backdrop" id="motModal" hidden role="dialog" aria-modal="true">
+  <div class="m-card">
+    <div class="m-emoji" id="mEmoji">🌱</div>
+    <div class="m-greet" id="mGreet">Good Morning</div>
+    <div class="m-quote" id="mQuote"></div>
+    <div class="m-sub" id="mSub"></div>
+    <div class="m-pill" id="mPill"></div>
+    <div class="m-acts">
+      <button class="btn" id="mNewQuote" type="button">🔄 Next</button>
+      <button class="btn p" id="mClose" type="button">Let's Go ✨</button>
+    </div>
+  </div>
+</div>
+
+<!-- 2. Focus Timer Modal -->
+<div class="m-backdrop" id="focusModal" hidden role="dialog" aria-modal="true">
+  <div class="m-card">
+    <div class="m-emoji">🍅</div>
+    <div class="m-greet">Focus Sprint</div>
+    <div class="timer-disp" id="timerDisp">25:00</div>
+    <div class="m-sub" id="timerTaskLabel">Pick a task or start a sprint!</div>
+    <div class="chips center" id="timerPresets">
+      <button class="cbtn on" data-m="25" type="button">25m</button>
+      <button class="cbtn" data-m="15" type="button">15m</button>
+      <button class="cbtn" data-m="5" type="button">5m</button>
+    </div>
+    <div class="m-acts" style="margin-top:14px">
+      <button class="btn p" id="tStart" type="button">▶ Start</button>
+      <button class="btn" id="tReset" type="button">↺ Reset</button>
+      <button class="btn" id="tClose" type="button">✕</button>
+    </div>
+  </div>
+</div>
+
+<!-- 3. Stats Modal -->
+<div class="m-backdrop" id="statsModal" hidden role="dialog" aria-modal="true">
+  <div class="m-card">
+    <div class="m-emoji">🏆</div>
+    <div class="m-greet">Your Progress</div>
+    <div class="stat-grid" id="statGrid"></div>
+    <button class="btn p" id="sClose" type="button" style="width:100%;margin-top:14px">Nice!</button>
+  </div>
+</div>
+
+<!-- 4. Backup & Restore Modal -->
+<div class="m-backdrop" id="backupModal" hidden role="dialog" aria-modal="true">
+  <div class="m-card">
+    <div class="m-emoji">💾</div>
+    <div class="m-greet">Backup & Restore</div>
+    <div class="m-sub">Save or restore your JSON backup anytime.</div>
+    <div class="m-acts" style="flex-direction:column;gap:8px">
+      <button class="btn p" id="exportBtn" type="button">⬇ Export JSON</button>
+      <label class="btn" style="text-align:center;cursor:pointer">
+        ⬆ Import JSON
+        <input type="file" id="importInp" accept=".json" hidden>
+      </label>
+      <button class="btn" id="bClose" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
