@@ -8,6 +8,7 @@
   var quickTag = "";
   var filterText = "";
   var openDoneDates = {}; // Tracks expanded dates in Done History
+  var openDoneMonths = {}; // Tracks expanded months in Done History
   var confirmClear = false;
   var activeSubTaskId = null;
 
@@ -623,14 +624,14 @@
     v.appendChild(dayCard(selDate));
   }
 
-  /* Archive page: completed and carried-forward pending tasks grouped by date. */
+  /* Archive page: month groups first, then date-wise task groups. */
   function rDone(v){
     var allDone = st.tasks.filter(function(t){ return !t.important && (t.done || t.archived) && passesFilter(t); });
-
+    var monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
     var c0 = el("section"), h0 = el("div", "sh");
     h0.append(
-      el("h2", "", "📚 Date-Based Archive"),
-      el("span", "cnt", allDone.length + " tasks · date-wise")
+      el("h2", "", "📚 Done History"),
+      el("span", "cnt", allDone.length + " tasks · month-wise")
     );
     c0.appendChild(h0);
 
@@ -639,24 +640,32 @@
       v.appendChild(c0); return;
     }
 
-    var grp = {};
+    var months = {};
     allDone.forEach(function(t){
-      var k = t.date || t.doneAt || today();
-      (grp[k] = grp[k] || []).push(t);
+      var dateKey = t.date || t.doneAt || today();
+      var monthKey = dateKey.slice(0, 7);
+      if(!/^\d{4}-\d{2}$/.test(monthKey)) monthKey = today().slice(0, 7);
+      if(!months[monthKey]) months[monthKey] = {};
+      (months[monthKey][dateKey] = months[monthKey][dateKey] || []).push(t);
     });
-    var sortedDates = Object.keys(grp).sort().reverse();
+    var sortedMonths = Object.keys(months).sort().reverse();
+    var currentMonth = today().slice(0, 7);
 
-    /* Quick Expand All / Collapse All / Clear All controls */
+    /* Expand/collapse all controls apply to every month and date. */
     var ctrlRow = el("div", "row");
     ctrlRow.style.justifyContent = "space-between";
     var leftBtns = el("div");
     leftBtns.style.display = "flex"; leftBtns.style.gap = "5px";
     leftBtns.append(
-      btn("btn sm", "📂 Expand All", "Expand all dates", function(){
-        sortedDates.forEach(function(d){ openDoneDates[d] = true; });
+      btn("btn sm", "📂 Expand All", "Expand all months and dates", function(){
+        sortedMonths.forEach(function(m){
+          openDoneMonths[m] = true;
+          Object.keys(months[m]).forEach(function(d){ openDoneDates[d] = true; });
+        });
         render();
       }),
-      btn("btn sm", "📁 Collapse All", "Collapse all dates", function(){
+      btn("btn sm", "📁 Collapse All", "Collapse all months and dates", function(){
+        openDoneMonths = {};
         openDoneDates = {};
         render();
       })
@@ -670,74 +679,81 @@
     c0.appendChild(ctrlRow);
     v.appendChild(c0);
 
-    /* Render Date-Wise Clickable Rows */
     var listSec = el("section");
     var stack = el("div");
     stack.style.display = "grid";
-    stack.style.gap = "8px";
+    stack.style.gap = "9px";
 
-    sortedDates.forEach(function(dateKey){
-      var isOpen = !!openDoneDates[dateKey];
-      var items = grp[dateKey];
-      var wrap = el("div");
+    sortedMonths.forEach(function(monthKey){
+      var dateGroups = months[monthKey];
+      var sortedDates = Object.keys(dateGroups).sort().reverse();
+      var monthOpen = Object.prototype.hasOwnProperty.call(openDoneMonths, monthKey)
+        ? !!openDoneMonths[monthKey] : monthKey === currentMonth;
+      var monthTotal = sortedDates.reduce(function(n, d){ return n + dateGroups[d].length; }, 0);
+      var monthDate = pd(monthKey + "-01");
+      var monthLabel = monthNames[monthDate.getMonth()] + " " + monthDate.getFullYear();
+      var monthWrap = el("div", "month-group");
+      var monthBtn = el("button", "month-row" + (monthOpen ? " open" : ""));
+      monthBtn.type = "button";
+      monthBtn.setAttribute("aria-expanded", monthOpen ? "true" : "false");
+      var monthLeft = el("span", "month-left");
+      monthLeft.append(el("span", "month-chevron", monthOpen ? "▾" : "▸"), el("strong", "", "🗓 " + monthLabel));
+      var monthRight = el("span", "month-right");
+      monthRight.append(el("span", "small-muted", sortedDates.length + " dates"), el("span", "badge", monthTotal + " tasks"));
+      monthBtn.append(monthLeft, monthRight);
+      monthBtn.onclick = function(){ openDoneMonths[monthKey] = !monthOpen; render(); };
+      monthWrap.appendChild(monthBtn);
 
-      var rowBtn = el("button", "date-row" + (isOpen ? " open" : ""));
-      rowBtn.type = "button";
-      rowBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      if(monthOpen){
+        var dateStack = el("div", "month-dates");
+        sortedDates.forEach(function(dateKey){
+          var isOpen = !!openDoneDates[dateKey];
+          var items = dateGroups[dateKey];
+          var wrap = el("div");
+          var rowBtn = el("button", "date-row" + (isOpen ? " open" : ""));
+          rowBtn.type = "button";
+          rowBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+          var left = el("div", "dr-left");
+          left.append(el("span", "", isOpen ? "▾" : "▸"), el("span", "", "📅 " + lab(dateKey)));
+          var right = el("div", "dr-right");
+          right.appendChild(el("span", "badge", items.length + " items"));
+          rowBtn.append(left, right);
+          rowBtn.onclick = function(){ openDoneDates[dateKey] = !isOpen; render(); };
+          wrap.appendChild(rowBtn);
 
-      var left = el("div", "dr-left");
-      left.append(
-        el("span", "", isOpen ? "▾" : "▸"),
-        el("span", "", "📅 " + lab(dateKey))
-      );
-
-      var right = el("div", "dr-right");
-      if(dateKey !== lab(dateKey)){
-        right.appendChild(el("span", "cnt", dateKey));
-      }
-      right.appendChild(el("span", "badge", items.length + " items"));
-
-      rowBtn.append(left, right);
-      rowBtn.onclick = function(){
-        openDoneDates[dateKey] = !openDoneDates[dateKey];
-        render();
-      };
-      wrap.appendChild(rowBtn);
-
-      if(isOpen){
-        var panel = el("div", "date-panel");
-        var ul = el("ul");
-        items.forEach(function(t){
-          var li = el("li", "it");
-          var top = el("div", "top"), box = el("div", "t");
-          box.appendChild(el("span", "", t.title));
-          var metaBits = [t.done ? ("Completed" + (t.doneAt && t.doneAt !== t.date ? " · " + lab(t.doneAt) : "")) : ("Pending · carried forward")];
-          if(t.mins) metaBits.push("~" + t.mins + "m");
-          if(t.tag) metaBits.push("#" + t.tag);
-          box.appendChild(el("span", "meta", metaBits.join(" · ")));
-
-          top.append(
-            box,
-            !t.done ? btn("ib", "✓", "Mark completed", function(){ t.done = true; t.doneAt = today(); t.archived = false; t.archivedAt = ""; save(); render(); say("✓ Marked completed"); }) : el("span", "small-muted", "DONE"),
-            btn("ib", "↩", t.done ? "Restore to active" : "Move pending task to Today", function(){
-              t.done = false; t.doneAt = ""; t.archived = false; t.archivedAt = ""; t.date = today();
-              save(); render(); say("↩ Restored to today's tasks");
-            }),
-            btn("ib del", "✕", "Delete permanently", function(){
-              st.tasks = st.tasks.filter(function(x){ return x !== t; });
-              save(); render();
-            })
-          );
-          li.appendChild(top);
-          ul.appendChild(li);
+          if(isOpen){
+            var panel = el("div", "date-panel");
+            var ul = el("ul");
+            items.forEach(function(t){
+              var li = el("li", "it");
+              var top = el("div", "top"), box = el("div", "t");
+              box.appendChild(el("span", "", t.title));
+              var metaBits = [t.done ? ("Completed" + (t.doneAt && t.doneAt !== t.date ? " · " + lab(t.doneAt) : "")) : "Pending · carried forward"];
+              if(t.mins) metaBits.push("~" + t.mins + "m");
+              if(t.tag) metaBits.push("#" + t.tag);
+              box.appendChild(el("span", "meta", metaBits.join(" · ")));
+              top.append(
+                box,
+                !t.done ? btn("ib", "✓", "Mark completed", function(){ t.done = true; t.doneAt = today(); t.archived = false; t.archivedAt = ""; save(); render(); say("✓ Marked completed"); }) : el("span", "small-muted", "DONE"),
+                btn("ib", "↩", t.done ? "Restore to active" : "Move pending task to Today", function(){
+                  t.done = false; t.doneAt = ""; t.archived = false; t.archivedAt = ""; t.date = today();
+                  save(); render(); say("↩ Restored to today's tasks");
+                }),
+                btn("ib del", "✕", "Delete permanently", function(){
+                  st.tasks = st.tasks.filter(function(x){ return x !== t; });
+                  save(); render();
+                })
+              );
+              li.appendChild(top); ul.appendChild(li);
+            });
+            panel.appendChild(ul); wrap.appendChild(panel);
+          }
+          dateStack.appendChild(wrap);
         });
-        panel.appendChild(ul);
-        wrap.appendChild(panel);
+        monthWrap.appendChild(dateStack);
       }
-
-      stack.appendChild(wrap);
+      stack.appendChild(monthWrap);
     });
-
     listSec.appendChild(stack);
     v.appendChild(listSec);
   }

@@ -1,4 +1,4 @@
-# Kaj Planner Premium v10
+# Kaj Planner Premium v11
 
 ## Task model
 - Daily tasks are date-specific. The Daily screen always shows today's fresh list.
@@ -18,4 +18,11 @@
 - `icon-192.png` and `icon-512.png` are used by Android Chrome for installation and the home-screen icon.
 
 ## Install
-Upload all eight files from this ZIP to the existing GitHub Pages repository, replacing the previous app files. Keep the same origin/repository so existing browser localStorage remains available.
+Upload the six included files to the existing GitHub Pages repository, replacing the matching files. Keep any existing index.html and sw.js files unchanged. Keep the same origin/repository so existing browser localStorage remains available.
+
+
+## Done History v11
+- Done History is grouped by month, with the newest month first.
+- The current month opens by default; older months stay collapsed.
+- Expand All and Collapse All control all month and date groups.
+- Existing task records and localStorage keys are preserved; no history is deleted.
