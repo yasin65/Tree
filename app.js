@@ -624,10 +624,9 @@
     v.appendChild(dayCard(selDate));
   }
 
-  /* Archive page: month groups first, then date-wise task groups. */
+  /* Archive page: completed and carried-forward pending tasks grouped by month, then date. */
   function rDone(v){
     var allDone = st.tasks.filter(function(t){ return !t.important && (t.done || t.archived) && passesFilter(t); });
-    var monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
     var c0 = el("section"), h0 = el("div", "sh");
     h0.append(
       el("h2", "", "📚 Done History"),
@@ -644,14 +643,13 @@
     allDone.forEach(function(t){
       var dateKey = t.date || t.doneAt || today();
       var monthKey = dateKey.slice(0, 7);
-      if(!/^\d{4}-\d{2}$/.test(monthKey)) monthKey = today().slice(0, 7);
       if(!months[monthKey]) months[monthKey] = {};
       (months[monthKey][dateKey] = months[monthKey][dateKey] || []).push(t);
     });
     var sortedMonths = Object.keys(months).sort().reverse();
     var currentMonth = today().slice(0, 7);
+    if(openDoneMonths[currentMonth] === undefined) openDoneMonths[currentMonth] = true;
 
-    /* Expand/collapse all controls apply to every month and date. */
     var ctrlRow = el("div", "row");
     ctrlRow.style.justifyContent = "space-between";
     var leftBtns = el("div");
@@ -665,8 +663,7 @@
         render();
       }),
       btn("btn sm", "📁 Collapse All", "Collapse all months and dates", function(){
-        openDoneMonths = {};
-        openDoneDates = {};
+        openDoneMonths = {}; openDoneDates = {};
         render();
       })
     );
@@ -686,30 +683,31 @@
 
     sortedMonths.forEach(function(monthKey){
       var dateGroups = months[monthKey];
-      var sortedDates = Object.keys(dateGroups).sort().reverse();
-      var monthOpen = Object.prototype.hasOwnProperty.call(openDoneMonths, monthKey)
-        ? !!openDoneMonths[monthKey] : monthKey === currentMonth;
-      var monthTotal = sortedDates.reduce(function(n, d){ return n + dateGroups[d].length; }, 0);
+      var dates = Object.keys(dateGroups).sort().reverse();
+      var monthOpen = !!openDoneMonths[monthKey];
       var monthDate = pd(monthKey + "-01");
-      var monthLabel = monthNames[monthDate.getMonth()] + " " + monthDate.getFullYear();
-      var monthWrap = el("div", "month-group");
-      var monthBtn = el("button", "month-row" + (monthOpen ? " open" : ""));
+      var monthLabel = monthDate.toLocaleDateString("en-US", {month:"long", year:"numeric"});
+      var monthCount = dates.reduce(function(n, d){ return n + dateGroups[d].length; }, 0);
+      var monthWrap = el("div");
+      var monthBtn = el("button", "date-row" + (monthOpen ? " open" : ""));
       monthBtn.type = "button";
       monthBtn.setAttribute("aria-expanded", monthOpen ? "true" : "false");
-      var monthLeft = el("span", "month-left");
-      monthLeft.append(el("span", "month-chevron", monthOpen ? "▾" : "▸"), el("strong", "", "🗓 " + monthLabel));
-      var monthRight = el("span", "month-right");
-      monthRight.append(el("span", "small-muted", sortedDates.length + " dates"), el("span", "badge", monthTotal + " tasks"));
-      monthBtn.append(monthLeft, monthRight);
-      monthBtn.onclick = function(){ openDoneMonths[monthKey] = !monthOpen; render(); };
+      var ml = el("div", "dr-left");
+      ml.append(el("span", "", monthOpen ? "▾" : "▸"), el("span", "", "🗓️ " + monthLabel));
+      var mr = el("div", "dr-right");
+      mr.appendChild(el("span", "badge", dates.length + " dates · " + monthCount + " tasks"));
+      monthBtn.append(ml, mr);
+      monthBtn.onclick = function(){ openDoneMonths[monthKey] = !openDoneMonths[monthKey]; render(); };
       monthWrap.appendChild(monthBtn);
 
       if(monthOpen){
-        var dateStack = el("div", "month-dates");
-        sortedDates.forEach(function(dateKey){
+        var monthPanel = el("div", "date-panel");
+        monthPanel.style.display = "grid";
+        monthPanel.style.gap = "7px";
+        dates.forEach(function(dateKey){
           var isOpen = !!openDoneDates[dateKey];
           var items = dateGroups[dateKey];
-          var wrap = el("div");
+          var dateWrap = el("div");
           var rowBtn = el("button", "date-row" + (isOpen ? " open" : ""));
           rowBtn.type = "button";
           rowBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
@@ -718,8 +716,8 @@
           var right = el("div", "dr-right");
           right.appendChild(el("span", "badge", items.length + " items"));
           rowBtn.append(left, right);
-          rowBtn.onclick = function(){ openDoneDates[dateKey] = !isOpen; render(); };
-          wrap.appendChild(rowBtn);
+          rowBtn.onclick = function(){ openDoneDates[dateKey] = !openDoneDates[dateKey]; render(); };
+          dateWrap.appendChild(rowBtn);
 
           if(isOpen){
             var panel = el("div", "date-panel");
@@ -739,18 +737,15 @@
                   t.done = false; t.doneAt = ""; t.archived = false; t.archivedAt = ""; t.date = today();
                   save(); render(); say("↩ Restored to today's tasks");
                 }),
-                btn("ib del", "✕", "Delete permanently", function(){
-                  st.tasks = st.tasks.filter(function(x){ return x !== t; });
-                  save(); render();
-                })
+                btn("ib del", "✕", "Delete permanently", function(){ st.tasks = st.tasks.filter(function(x){ return x !== t; }); save(); render(); })
               );
               li.appendChild(top); ul.appendChild(li);
             });
-            panel.appendChild(ul); wrap.appendChild(panel);
+            panel.appendChild(ul); dateWrap.appendChild(panel);
           }
-          dateStack.appendChild(wrap);
+          monthPanel.appendChild(dateWrap);
         });
-        monthWrap.appendChild(dateStack);
+        monthWrap.appendChild(monthPanel);
       }
       stack.appendChild(monthWrap);
     });
