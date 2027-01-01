@@ -959,4 +959,168 @@
       navigator.serviceWorker.register("./sw.js").catch(function(){});
     });
   }
+
+  /* ===== Voice control (hands-free) ===== */
+  // The old Today / Filter / Archive / Add bar is removed from view.
+  (function(){
+    var ids = ["qToday","qSearch","qLate","qAdd"], box = $("qToday") && $("qToday").parentElement;
+    ids.forEach(function(i){ if($(i)) $(i).hidden = true; });
+    if(box && Array.prototype.every.call(box.children, function(c){ return c.hidden; })) box.hidden = true;
+    var tabs = document.querySelectorAll(".tab");
+    if(tabs.length && !document.querySelector('.tab[data-v="done"]')){
+      var h = tabs[tabs.length-1].cloneNode(false);
+      h.dataset.v = "done"; h.textContent = "History";
+      h.onclick = function(){ view = "done"; render(); };
+      tabs[0].parentElement.appendChild(h);
+    }
+  })();
+
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var rec = null, listening = false, talking = false, waiting = "", undoSnap = null, lock = null;
+  var bar = el("div", "voicebar"), mic = btn("mic", "🎤", "ভয়েস চালু বা বন্ধ", function(){ listening ? stopVoice() : startVoice(); });
+  var info = el("div", "vinfo"), vmain = el("strong", "", "মাইক বন্ধ"), vsub = el("span", "", "একবার মাইক চাপুন");
+  info.setAttribute("aria-live", "polite");
+  info.append(vmain, vsub); bar.append(mic, info); document.body.appendChild(bar);
+
+  var help = el("div", "vhelp"); help.hidden = true;
+  help.appendChild(el("h3", "", "যা বলতে পারেন"));
+  ["বাজার করা যোগ করো","কালকে ব্যাংকে যাওয়া যোগ করো","জরুরি কাজ বিল দেওয়া যোগ করো","বাজার করা শেষ","বাজার করা মুছে দাও","বাজার করা কালকে নাও","নোট লেখো …","আজকের কাজ পড়ো","হিস্টরি দেখাও","বাতিল","মাইক বন্ধ","বন্ধ করো (এই তালিকা)"].forEach(function(c){ help.appendChild(el("p", "", c)); });
+  bar.appendChild(btn("vq", "?", "ভয়েস কমান্ড", function(){ help.hidden = !help.hidden; }));
+  document.body.appendChild(help);
+
+  function n(s){ return String(s || "").normalize("NFC").toLowerCase().replace(/[।.,!?]/g, " ").replace(/\s+/g, " ").trim(); }
+  function rx(s){ return new RegExp(s.normalize("NFC")); }
+  var ADD_END = rx("\\s*(যোগ|অ্যাড|এড|যুক্ত) ?(করো|কর|করুন|করে দাও)$|\\s*add koro$");
+  var ADD_START = rx("^(নতুন কাজ|কাজ যোগ করো|নিউ টাস্ক|অ্যাড|new task|add)(\\s+|$)");
+  var NOTE = rx("^(নোট লেখো|নোট লিখো|নোট করো|note)(\\s+|$)");
+  var DONE = rx("\\s+(শেষ|শেষ হয়েছে|শেষ হয়ে গেছে|হয়ে গেছে|done|complete)$");
+  var DEL = rx("\\s+(মুছে দাও|মুছে ফেলো|ডিলিট করো|ডিলিট|বাদ দাও|delete)$");
+  var IMP = rx("(জরুরি|জরুরী|ইমপরট্যান্ট|ইম্পর্ট্যান্ট|ইমপর্টেন্ট|গুরুত্বপূর্ণ|important)( কাজ)?");
+
+  function reply(msg){
+    vmain.textContent = msg;
+    if(!window.speechSynthesis) return;
+    talking = true;
+    var u = new SpeechSynthesisUtterance(msg); u.lang = "bn-BD";
+    var end = function(){ talking = false; };
+    u.onend = u.onerror = end;
+    setTimeout(end, 1500 + msg.length * 90);
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  }
+  function snap(){ undoSnap = JSON.stringify(st); }
+  function commit(msg){ save(); render(); reply(msg); }
+
+  function addTask(text){
+    var important = IMP.test(text), date = today(), words = text.replace(IMP, " ").split(" ");
+    words = words.filter(function(w){
+      if(["আজ","আজকে"].indexOf(w) > -1) return false;
+      if(["কাল","কালকে","আগামীকাল"].indexOf(w) > -1){ date = addD(today(), 1); return false; }
+      if(["পরশু","পরশুদিন"].indexOf(w) > -1){ date = addD(today(), 2); return false; }
+      return w !== "";
+    });
+    var title = words.join(" ");
+    if(!title){ waiting = "task"; reply("কী কাজ?"); return; }
+    snap();
+    if(important){
+      st.important.unshift({id:uid(), title:title, createdAt:new Date().toISOString(), horizonDays:0, targetDate:"", done:false, doneAt:""});
+    } else {
+      st.tasks.unshift(clean({title:title, date:date}, today()));
+    }
+    commit("যোগ হয়েছে: " + title);
+  }
+
+  function change(name, remove){
+    var pool = st.tasks.filter(function(t){ return !t.done && !t.archived; }).concat(st.important.filter(function(t){ return !t.done; }));
+    var hit = pool.filter(function(t){ return n(t.title) === name; });
+    if(!hit.length) hit = pool.filter(function(t){ return n(t.title).indexOf(name) > -1; });
+    if(!hit.length){ reply("এই নামে কাজ পাইনি: " + name); return; }
+    if(hit.length > 1){ reply("কয়েকটা মিলেছে, পুরো নাম বলুন"); return; }
+    var t = hit[0]; snap();
+    if(remove){
+      st.tasks = st.tasks.filter(function(x){ return x !== t; });
+      st.important = st.important.filter(function(x){ return x !== t; });
+    } else { t.done = true; t.doneAt = today(); }
+    commit((remove ? "মুছে দিয়েছি: " : "শেষ হয়েছে: ") + t.title);
+  }
+
+  function command(raw){
+    var s = n(raw), m;
+    if(!s) return;
+    vsub.textContent = "শুনলাম: " + raw;
+    if(rx("^(মাইক বন্ধ|শোনা বন্ধ)( করো)?$").test(s)){ waiting = ""; stopVoice(); return; }
+    if(rx("^(বাতিল|বাতিল করো|আনডু|undo)$").test(s)){
+      if(waiting){ waiting = ""; reply("ঠিক আছে"); }
+      else if(undoSnap){ st = JSON.parse(undoSnap); undoSnap = null; commit("আগের কাজটা ফিরিয়ে নিয়েছি"); }
+      return;
+    }
+    if(waiting){
+      var kind = waiting; waiting = "";
+      if(kind === "note") addNote(raw); else addTask(s.replace(ADD_END, ""));
+      return;
+    }
+    if(rx("^(সাহায্য|হেল্প|কমান্ড দেখাও)$").test(s)){ help.hidden = false; vmain.textContent = "কমান্ডের তালিকা"; return; }
+    if(rx("^(বন্ধ করো|তালিকা বন্ধ)$").test(s)){ help.hidden = true; vmain.textContent = "শুনছি…"; return; }
+    var mv = s.match(rx("^(.+) (কালকে|কাল|আগামীকাল|আজকে|আজ|পরশু) (নাও|সরাও|নিয়ে যাও)$"));
+    if(mv){
+      var found = st.tasks.filter(function(t){ return !t.done && !t.archived && n(t.title).indexOf(mv[1]) > -1; });
+      if(found.length !== 1){ reply(found.length ? "কয়েকটা মিলেছে, পুরো নাম বলুন" : "কাজটা পাইনি"); return; }
+      snap(); found[0].date = addD(today(), mv[2] === "পরশু".normalize("NFC") ? 2 : /^আজ/.test(mv[2]) ? 0 : 1);
+      commit("সরিয়ে দিয়েছি: " + found[0].title); return;
+    }
+    if(NOTE.test(s)){ var body = s.replace(NOTE, ""); if(body) addNote(body); else { waiting = "note"; reply("কী লিখব?"); } return; }
+    if(ADD_END.test(s) || ADD_START.test(s)){ addTask(s.replace(ADD_END, "").replace(ADD_START, "")); return; }
+    if(DONE.test(s)){ change(s.replace(DONE, ""), false); return; }
+    if(DEL.test(s)){ change(s.replace(DEL, ""), true); return; }
+    if(rx("(কাজ|কাজগুলো) (পড়ো|বলো|শোনাও)$").test(s)){
+      var list = st.tasks.filter(function(t){ return t.date === today() && !t.done && !t.archived; }).map(function(t){ return t.title; });
+      reply(list.length ? "আজকের কাজ: " + list.join(", ") : "আজ কোনো কাজ বাকি নেই"); return;
+    }
+    if(/দেখাও$/.test(s)){
+      var pages = [["important", IMP], ["month", /মাস|মান্থ/], ["notes", /নোট/], ["done", /হিস্টরি|হিস্ট্রি|আর্কাইভ/], ["analytics", /রিপোর্ট|অ্যানালিটিক্স/], ["five", /আজ|ডেইলি/]];
+      for(m = 0; m < pages.length; m++) if(pages[m][1].test(s)){ view = pages[m][0]; render(); vmain.textContent = "দেখাচ্ছি"; return; }
+    }
+    vmain.textContent = "যোগ করতে বলুন: “… যোগ করো”";
+  }
+  function addNote(text){
+    snap();
+    var now = new Date().toISOString();
+    st.notes.unshift({id:uid(), title:"", body:text.trim(), createdAt:now, updatedAt:now});
+    commit("নোট সেভ হয়েছে");
+  }
+
+  function startVoice(){
+    if(!SR){ vmain.textContent = "এই ব্রাউজারে ভয়েস চলে না"; vsub.textContent = "Android-এ Chrome দিয়ে খুলুন"; return; }
+    listening = true;
+    try { localStorage.setItem("kaj-voice", "1"); } catch(e){}
+    mic.classList.add("on"); vmain.textContent = "শুনছি…"; vsub.textContent = "যেমন: “বাজার করা যোগ করো”";
+    if(navigator.wakeLock) navigator.wakeLock.request("screen").then(function(l){ lock = l; }).catch(function(){});
+    listen();
+  }
+  function listen(){
+    if(!listening || rec || document.hidden) return;
+    rec = new SR(); rec.lang = "bn-BD"; rec.continuous = true; rec.interimResults = false;
+    rec.onresult = function(e){
+      for(var i = e.resultIndex; i < e.results.length; i++)
+        if(e.results[i].isFinal && !talking) command(e.results[i][0].transcript);
+    };
+    rec.onerror = function(e){
+      if(e.error === "not-allowed" || e.error === "service-not-allowed"){
+        listening = false; mic.classList.remove("on"); vmain.textContent = "মাইকের অনুমতি দিন"; vsub.textContent = "তারপর মাইক চাপুন";
+      } else if(e.error === "network"){ vmain.textContent = "ইন্টারনেট দরকার"; }
+    };
+    rec.onend = function(){ rec = null; setTimeout(listen, 500); };
+    try { rec.start(); } catch(e){ rec = null; }
+  }
+  function stopVoice(){
+    listening = false;
+    try { localStorage.setItem("kaj-voice", "0"); } catch(e){}
+    if(rec) rec.abort();
+    if(lock){ lock.release(); lock = null; }
+    mic.classList.remove("on"); vmain.textContent = "মাইক বন্ধ"; vsub.textContent = "চালু করতে মাইক চাপুন";
+  }
+  document.addEventListener("visibilitychange", function(){
+    if(document.hidden){ if(rec) rec.abort(); }
+    else if(listening) startVoice();
+  });
+  try { if(localStorage.getItem("kaj-voice") === "1") startVoice(); } catch(e){}
 })();

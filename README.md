@@ -26,3 +26,7 @@ Upload the six included files to the existing GitHub Pages repository, replacing
 - The current month opens by default; older months stay collapsed.
 - Expand All and Collapse All control all month and date groups.
 - Existing task records and localStorage keys are preserved; no history is deleted.
+
+## Voice (v13)
+- Say "সাহায্য" or tap ? for the command list.
+- Replace app.js and style.css. Tap the mic once and allow the microphone; it then starts when the app opens.
